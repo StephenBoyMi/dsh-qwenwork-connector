@@ -168,7 +168,24 @@ const css = {
     width: 104,
   },
   /**
-   * 上游只给一档上下文时，「上下文」那一列仍要占位。
+   * 上游只给一档上下文时的只读档位。
+   *
+   * 不给下拉框（只有一个选项的菜单没有意义），但也不留空白：
+   * 空白会让用户以为「这个模型没有上下文信息」，而不是「它只有一档」。
+   * 尺寸与 `select` 对齐，卡片之间仍然齐平。
+   */
+  fixedValue: {
+    padding: '4px 8px',
+    borderRadius: 6,
+    fontSize: 12,
+    border: '1px dashed var(--dsw-alias-border-l2)',
+    color: 'var(--dsw-alias-label-secondary)',
+    boxSizing: 'border-box' as const,
+    textAlign: 'center' as const,
+    minWidth: 72,
+  },
+  /**
+   * 上游连一档都没给时，「上下文」那一列仍要占位。
    *
    * 开关列在它左边：这一列若整个消失，开关就会右移一个列宽，卡片之间对不齐。
    * 用透明占位（不画边框、不放文字）——只补布局，不新增「这里坏了」的观感。
@@ -640,8 +657,16 @@ export function QwenWorkSettings(): React.ReactElement {
                       ))}
                     </select>
                   </label>
+                ) : (m.windows ?? []).length === 1 ? (
+                  // 只有一档：没有可选项，不画下拉框；但写出来是哪一档，
+                  // 免得空着一列让人以为「这个模型没有上下文信息」。
+                  <div style={css.controlColumn}>
+                    <span style={css.hint}>{text('contextWindow')}</span>
+                    <span style={css.fixedValue}>{formatTokens((m.windows ?? [])[0]!)}</span>
+                    <span style={css.hint}>{text('contextFixed')}</span>
+                  </div>
                 ) : (
-                  // 只有一档：不画下拉框，但把列宽占住，开关才不会左右错位
+                  // 连档位都没给：只占列宽，开关才不会左右错位
                   <span style={css.windowSpacer} />
                 )}
               </div>

@@ -19,6 +19,7 @@ import { QwenWorkAdapter, MODELS } from '../src/adapter/qwenwork.ts'
 import { AccountStore, type StoredAccount } from '../src/adapter/auth.ts'
 import { PrefsStore } from '../src/adapter/prefs.ts'
 import { decodeBody } from '../src/adapter/codec.ts'
+import { parseModelListing } from '../src/adapter/catalog.ts'
 
 /** 造一个已登录账号。 */
 function anAccount(uid = 'u1', label = 'A'): StoredAccount {
@@ -412,4 +413,29 @@ test('回归：会话选了上游新增的模型，不能报「未知模型」',
   } finally {
     await gw.close()
   }
+})
+
+test('单档上下文模型也要带上 windows，设置页才画得出只读档位', async () => {
+  // 上游给的单档模型（qwen3.8-flash 只有 1M、minimax-m4 只有 500K）
+  // 必须把这一档报出来：设置页据此显示「1M / 固定」，
+  // 而不是留一列空白让人以为这个模型没有上下文信息。
+  const listing = JSON.stringify({
+    qwork: [
+      { key: 'flash', display_name: '标准', price_factor: 0.1, context_config: { '1M': { token_count: 1000000 } } },
+      { key: 'single-tier', display_name: '单档', price_factor: 0.5, context_config: { '1M': { token_count: 1000000 } } },
+      { key: 'really-single', display_name: '单档2', price_factor: 0.5, context_config: { '500K': { token_count: 500000, is_default: true } } },
+    ],
+  })
+  const parsed = parseModelListing(JSON.parse(listing))
+  const single = parsed.find(m => m.key === 'really-single')
+  assert.ok(single !== undefined, '应解析出单档模型')
+  assert.deepEqual(single!.windows, [500000], '单档也要把唯一那档报出来，不能省略')
+  assert.equal(single!.defaultWindow, 500000)
+})
+
+test('一档都没有时 windows 为空，前端才回落到占位', async () => {
+  const parsed = parseModelListing({ qwork: [{ key: 'no-tier', display_name: '无档', price_factor: 1 }] })
+  const m = parsed.find(x => x.key === 'no-tier')
+  assert.ok(m !== undefined)
+  assert.equal(m!.windows, undefined, '没有任何档位时不要塞空数组')
 })
