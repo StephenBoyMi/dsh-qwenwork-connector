@@ -439,3 +439,48 @@ test('一档都没有时 windows 为空，前端才回落到占位', async () =>
   assert.ok(m !== undefined)
   assert.equal(m!.windows, undefined, '没有任何档位时不要塞空数组')
 })
+
+test('回归：账号还没落盘时问目录，不能把刷新锁永久毒化', async () => {
+  // 这是 issue #6：设置页永远只有 3 个兜底模型，点刷新 0.8ms 返回、
+  // 零网络请求、日志无报错、重启也无效。
+  //
+  // 根因是 refreshModels() 里「判账号为空」写在 IIFE 内部且前面没有 await：
+  // async 函数同步 return 时会先跑 finally（#refreshing = null），
+  // 之后 #refreshing = <promise> 的赋值才执行，于是锁被一个已 resolve 的
+  // 兜底快照 promise 占住，连 force 都绕不过。
+  const dir = await mkdtemp(join(tmpdir(), 'qw-poison-'))
+  const seeded = new AccountStore(dir)
+  await seeded.upsert(anAccount())
+
+  // 上游目录给两个模型，其中一个不在兜底快照里
+  const listing = JSON.stringify({
+    qwork: [
+      { key: 'flash', display_name: '标准', price_factor: 0.1 },
+      { key: 'brand-new-model', display_name: '新上架的', price_factor: 0.5 },
+    ],
+  })
+  const gw = await gateway(() => ({ text: '{}' }), () => ({ text: listing }))
+
+  try {
+    // 新实例：磁盘上有账号，但还没 load() —— 模拟宿主在启动早期就来问目录
+    const store = new AccountStore(dir)
+    assert.equal(store.list().length, 0, '前置条件：账号尚未载入内存')
+    const adapter = new QwenWorkAdapter({ store, gateway: gw.base })
+
+    // 这一次调用在修复前会「同步早退」，把 #refreshing 毒化成兜底快照；
+    // 修复后它自己就会把账号读出来并回源。两种结果都算合法，
+    // 关键是下面那次强制刷新必须真的拿到上游目录。
+    await adapter.refreshModels(false)
+
+    // 账号就位后再强制刷新：修复前这里仍返回 3 个兜底，且不会发请求
+    await store.load()
+    assert.equal(store.list().length, 1, '前置条件：账号已载入')
+    const after = await adapter.refreshModels(true)
+    assert.equal(after.length, 2, '必须真的回源拿到上游目录，不能卡在兜底快照')
+    assert.ok(after.some(m => m.key === 'brand-new-model'), '上游新模型要出现')
+    assert.ok(adapter.modelsFetchedAt > 0, '要记录回源成功的时间戳')
+    assert.ok(gw.calls.length === 0, '目录走 GET，不计入聊天请求')
+  } finally {
+    await gw.close()
+  }
+}).timeout = 20000

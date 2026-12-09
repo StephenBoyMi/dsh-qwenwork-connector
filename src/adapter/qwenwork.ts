@@ -461,7 +461,20 @@ export class QwenWorkAdapter {
 
     this.#refreshing = (async (): Promise<ModelEntry[]> => {
       try {
-        const accounts = this.#store.list()
+        // 这里必须 await，不能直接 `this.#store.list()`。
+        //
+        // 启动时账号是后台异步读盘的（`void store.load().then(...)`），而宿主在
+        // 账号落盘前就会来问目录。原先判空写在 IIFE 内部且**前面没有任何 await**：
+        // async 函数遇到同步 return 时，会先把 `finally` 跑完
+        // （`#refreshing = null`），之后 `#refreshing = <promise>` 这条赋值才执行——
+        // 于是锁被一个「已经 resolve、内容永远是兜底快照」的 promise 占住。
+        // 此后每次刷新都在 `if (this.#refreshing !== null)` 那行直接返回它，
+        // 连 force 也绕不过：设置页永远只有 3 个模型，点「刷新」0.8ms 返回、
+        // 零网络请求、日志里一条报错都没有，重启也照样中这个竞态。
+        //
+        // 改成 await load()：一是账号真正就位，二是这个 await 让函数在此挂起，
+        // finally 只能在赋值之后的微任务里跑，锁就不可能被毒化。
+        const accounts = await this.#store.load()
         const account = accounts[0]
         if (account === undefined) return this.#models
 
