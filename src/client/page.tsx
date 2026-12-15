@@ -33,6 +33,7 @@ interface StatusPayload {
     windows?: number[]
     defaultWindow?: number
     window?: number
+    hidden?: boolean
   }>
   accounts: Array<{
     uid: string
@@ -150,6 +151,29 @@ const css = {
     border: '1px solid var(--dsw-alias-border-l2)',
     color: 'var(--dsw-alias-label-secondary)',
   },
+  controlColumn: {
+    display: 'flex',
+    flexDirection: 'column' as const,
+    gap: 4,
+    alignItems: 'flex-end' as const,
+    flex: 'none' as const,
+    width: 104,
+  },
+  fixedValue: {
+    padding: '4px 8px',
+    borderRadius: 6,
+    fontSize: 12,
+    border: '1px dashed var(--dsw-alias-border-l2)',
+    color: 'var(--dsw-alias-label-secondary)',
+    boxSizing: 'border-box' as const,
+    textAlign: 'center' as const,
+    minWidth: 72,
+  },
+  windowSpacer: {
+    display: 'block',
+    flex: 'none' as const,
+    width: 104,
+  },
 } as const
 
 /** 带超时的 JSON 请求。 */
@@ -197,6 +221,49 @@ function Btn(props: {
       }}
     >
       {children}
+    </button>
+  )
+}
+
+function Switch(props: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  disabled?: boolean
+  label: string
+}): React.ReactElement {
+  const { checked, onChange, disabled, label } = props
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      style={{
+        width: 38,
+        height: 22,
+        flex: 'none',
+        padding: 2,
+        borderRadius: 999,
+        cursor: disabled ? 'not-allowed' : 'pointer',
+        opacity: disabled ? 0.5 : 1,
+        border: '1px solid var(--dsw-alias-border-l2)',
+        background: checked ? 'var(--dsw-alias-label-primary)' : 'var(--dsw-alias-bg-layer-2, transparent)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: checked ? 'flex-end' : 'flex-start',
+      }}
+    >
+      <span
+        style={{
+          width: 16,
+          height: 16,
+          borderRadius: 999,
+          background: checked ? 'var(--dsw-alias-bg-layer-1)' : 'var(--dsw-alias-label-tertiary)',
+        }}
+      />
     </button>
   )
 }
@@ -316,6 +383,21 @@ export function QwenWorkSettings(): React.ReactElement {
       setBusy(true)
       try {
         await request('/api/qwenwork/window', 'POST', { model, window: tokens })
+        await load()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+      } finally {
+        setBusy(false)
+      }
+    },
+    [load],
+  )
+
+  const setVisibility = useCallback(
+    async (model: string, hidden: boolean) => {
+      setBusy(true)
+      try {
+        await request('/api/qwenwork/visibility', 'POST', { model, hidden })
         await load()
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e))
@@ -469,12 +551,21 @@ export function QwenWorkSettings(): React.ReactElement {
           </Btn>
         </div>
         <p style={css.hint}>{text('modelHint')}</p>
+        <p style={css.hint}>{text('pickerHint')}</p>
+        {models.length > 0 && (
+          <p style={css.hint}>
+            {text('shownCount', {
+              shown: models.filter(m => m.hidden !== true).length,
+              total: models.length,
+            })}
+          </p>
+        )}
         {status === null ? (
           <p style={css.hint}>{text('loading')}</p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {models.map(m => (
-              <div key={m.id} style={css.modelRow}>
+              <div key={m.id} style={{ ...css.modelRow, opacity: m.hidden === true ? 0.55 : 1 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, flex: 1 }}>
                   <div style={css.row}>
                     <strong style={{ fontSize: 13, color: 'var(--dsw-alias-label-primary)' }}>{m.name}</strong>
@@ -500,8 +591,18 @@ export function QwenWorkSettings(): React.ReactElement {
                       : ''}
                   </span>
                 </div>
-                {(m.windows ?? []).length > 1 && (
-                  <label style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' }}>
+                <label style={css.controlColumn}>
+                  <span style={css.hint}>{text('pickerSection')}</span>
+                  <Switch
+                    checked={m.hidden !== true}
+                    disabled={busy}
+                    label={text('pickerSection')}
+                    onChange={next => void setVisibility(m.id, !next)}
+                  />
+                  <span style={css.hint}>{text(m.hidden === true ? 'pickerHidden' : 'pickerShown')}</span>
+                </label>
+                {(m.windows ?? []).length > 1 ? (
+                  <label style={css.controlColumn}>
                     <span style={css.hint}>{text('contextWindow')}</span>
                     <select
                       value={String(m.window ?? 0)}
@@ -517,6 +618,14 @@ export function QwenWorkSettings(): React.ReactElement {
                       ))}
                     </select>
                   </label>
+                ) : (m.windows ?? []).length === 1 ? (
+                  <div style={css.controlColumn}>
+                    <span style={css.hint}>{text('contextWindow')}</span>
+                    <span style={css.fixedValue}>{formatTokens((m.windows ?? [])[0])}</span>
+                    <span style={css.hint}>{text('contextFixed')}</span>
+                  </div>
+                ) : (
+                  <span style={css.windowSpacer} />
                 )}
               </div>
             ))}

@@ -128,7 +128,7 @@ function start(
   // 附件服务是可选依赖：没有它时图片无法上行（会明确告知，而不是静默丢）
   const attachments = readAttachments(ctx)
   if (attachments === undefined) {
-    logger.warn('dsh-qwenwork-connector: 附件服务不可用，图片消息将无法发送')
+    logger.info('dsh-qwenwork-connector: 附件服务尚未就绪，改由每次请求时重试解析')
   }
 
   const adapter = new QwenWorkAdapter({
@@ -138,6 +138,7 @@ function start(
     store,
     prefs,
     ...(attachments !== undefined ? { attachments } : {}),
+    attachmentsLookup: () => readAttachments(ctx),
     // 上游目录变了就广播给宿主。
     //
     // 宿主按 `llm/models-updated(provider)` 约定重载模型选择器
@@ -294,6 +295,7 @@ function installRoutes(
           defaultWindow: m.defaultWindow,
           // 用户当前选定的档位；0 = 自动
           window: prefs.windowFor(m.key),
+          hidden: prefs.isHidden(m.key),
         }))
         return json(200, {
           ok: true,
@@ -373,6 +375,7 @@ function installRoutes(
             windows: m.windows ?? [],
             defaultWindow: m.defaultWindow,
             window: prefs.windowFor(m.key),
+            hidden: prefs.isHidden(m.key),
           })),
           modelsRefreshed,
           errors,
@@ -390,6 +393,27 @@ function installRoutes(
           await adapter.setWindowPreference(model, window)
           logger.info(`dsh-qwenwork-connector: ${model} 上下文档位设为 ${window === 0 ? '自动' : window}`)
           return json(200, { ok: true, model, window })
+        } catch (error) {
+          return json(500, { ok: false, error: error instanceof Error ? error.message : String(error) })
+        }
+      })
+
+      // POST /api/qwenwork/visibility — 显示/隐藏某个模型
+      registerRoute(`${API_PREFIX}/visibility`, ['POST'], async (request: Request) => {
+        try {
+          const body = (await request.json().catch(() => ({}))) as { model?: unknown; hidden?: unknown }
+          const model = String(body.model ?? '').trim()
+          if (model === '') return json(400, { ok: false, error: 'model 必填' })
+          const hidden = body.hidden === true
+          if (!adapter.models.some(m => m.key === model)) {
+            return json(400, {
+              ok: false,
+              error: `未知模型 "${model}"（可用：${adapter.models.map(m => m.key).join(', ')}）`,
+            })
+          }
+          await adapter.setModelVisibility(model, hidden)
+          logger.info(`dsh-qwenwork-connector: ${model} ${hidden ? '已从选择器隐藏' : '已恢复显示'}`)
+          return json(200, { ok: true, model, hidden })
         } catch (error) {
           return json(500, { ok: false, error: error instanceof Error ? error.message : String(error) })
         }

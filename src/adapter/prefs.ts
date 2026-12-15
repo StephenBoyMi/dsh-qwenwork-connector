@@ -22,12 +22,15 @@ interface StoredPrefs {
   version: 1
   /** 模型 key → 固定档位（token 数）；0 或缺省表示自动。 */
   windows: Record<string, number>
+  /** 从选择器里隐藏的模型 key；true 表示隐藏。 */
+  hidden?: Record<string, boolean>
 }
 
 /** 偏好存储。 */
 export class PrefsStore {
   readonly #path: string
   #windows: Record<string, number> = {}
+  #hidden: Record<string, boolean> = {}
   #loaded = false
 
   constructor(dataDir: string) {
@@ -62,6 +65,12 @@ export class PrefsStore {
         }
       }
     }
+    const hidden = parsed?.hidden
+    if (hidden !== null && hidden !== undefined && typeof hidden === 'object') {
+      for (const [key, value] of Object.entries(hidden)) {
+        if (value === true && key.trim() !== '') this.#hidden[key] = true
+      }
+    }
   }
 
   get path(): string {
@@ -89,6 +98,26 @@ export class PrefsStore {
     return { ...this.#windows }
   }
 
+  /** 某个模型是否被用户从选择器里隐藏。 */
+  isHidden(model: string): boolean {
+    return this.#hidden[model] === true
+  }
+
+  /** 被隐藏的模型 key 列表（给设置页画开关用）。 */
+  hiddenList(): string[] {
+    return Object.keys(this.#hidden)
+  }
+
+  /** 显示 / 隐藏某个模型（只写可见性，保留档位偏好）。 */
+  async setHidden(model: string, hidden: boolean): Promise<void> {
+    await this.load()
+    const key = model.trim()
+    if (key === '') throw new Error('qwenwork: 模型 key 不能为空')
+    if (hidden) this.#hidden[key] = true
+    else delete this.#hidden[key]
+    await this.#flush()
+  }
+
   /** 设置某模型的档位；传 0 恢复自动。 */
   async setWindow(model: string, tokens: number): Promise<void> {
     await this.load()
@@ -104,7 +133,11 @@ export class PrefsStore {
   async #flush(): Promise<void> {
     await mkdir(dirname(this.#path), { recursive: true })
     const tmp = `${this.#path}.${process.pid}.tmp`
-    const payload: StoredPrefs = { version: 1, windows: this.#windows }
+    const payload: StoredPrefs = {
+      version: 1,
+      windows: this.#windows,
+      ...(Object.keys(this.#hidden).length > 0 ? { hidden: this.#hidden } : {}),
+    }
     await writeFile(tmp, JSON.stringify(payload, null, 2), 'utf8')
     await rename(tmp, this.#path)
   }
