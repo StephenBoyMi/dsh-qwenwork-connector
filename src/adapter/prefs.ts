@@ -10,9 +10,10 @@
  * @module src/adapter/prefs.ts
  */
 
-import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+import { writeJsonAtomic } from './fs-util.ts'
 
 /** 「自动」用这个值表示：不固定，按消息大小挑。 */
 export const AUTO_WINDOW = 0
@@ -93,19 +94,9 @@ export class PrefsStore {
     return this.#windows[model] ?? AUTO_WINDOW
   }
 
-  /** 全部偏好（给设置页读）。 */
-  all(): Record<string, number> {
-    return { ...this.#windows }
-  }
-
   /** 某个模型是否被用户从选择器里隐藏。 */
   isHidden(model: string): boolean {
     return this.#hidden[model] === true
-  }
-
-  /** 被隐藏的模型 key 列表（给设置页画开关用）。 */
-  hiddenList(): string[] {
-    return Object.keys(this.#hidden)
   }
 
   /** 显示 / 隐藏某个模型（只写可见性，保留档位偏好）。 */
@@ -131,14 +122,11 @@ export class PrefsStore {
 
   /** 原子写。 */
   async #flush(): Promise<void> {
-    await mkdir(dirname(this.#path), { recursive: true })
-    const tmp = `${this.#path}.${process.pid}.tmp`
     const payload: StoredPrefs = {
       version: 1,
       windows: this.#windows,
       ...(Object.keys(this.#hidden).length > 0 ? { hidden: this.#hidden } : {}),
     }
-    await writeFile(tmp, JSON.stringify(payload, null, 2), 'utf8')
-    await rename(tmp, this.#path)
+    await writeJsonAtomic(this.#path, payload)
   }
 }

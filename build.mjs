@@ -51,8 +51,8 @@ await build({
   format: 'cjs',
   target: 'chrome110',
   jsx: 'automatic',
-  // react 与宿主 UI 库由浏览器提供
-  external: ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives'],
+  // react 由浏览器提供
+  external: ['react', 'react/jsx-runtime'],
   sourcemap: true,
   banner: {
     js: `window.__ModuleLoader__.load({

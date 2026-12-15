@@ -61,7 +61,22 @@ const POOL_MAX_WAIT_MS = 20_000
 /** 上游笼统失败（SERVER）时的默认等待秒数。 */
 const TRANSIENT_WAIT = 3
 
-const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms))
+const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason instanceof Error ? signal.reason : new Error('Aborted'))
+      return
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      reject(signal?.reason instanceof Error ? signal.reason : new Error('Aborted'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 
 /** DSH 传给 stream 的参数（只声明用到的）。 */
 export interface GenerateOptions extends ChatRequest {
@@ -152,11 +167,6 @@ export class QwenWorkAdapter {
     } catch {
       return undefined
     }
-  }
-
-  /** 某个模型当前固定的上下文档位；0 表示自动。 */
-  windowPreference(model: string): number {
-    return this.#prefs?.windowFor(model) ?? 0
   }
 
   /** 改某个模型的上下文档位偏好；0 恢复自动。 */
@@ -304,8 +314,9 @@ export class QwenWorkAdapter {
     //
     // 用户选「自动」(0) 时才回落到上游给的最大值。
     const chosen = this.#prefs?.windowFor(model) ?? 0
-    const contextWindow =
-      chosen > 0 ? chosen : (entry?.maxInputTokens ?? entry?.defaultWindow ?? DEFAULT_CONTEXT_WINDOW)
+    const maxInput = entry?.maxInputTokens && entry.maxInputTokens > 0 ? entry.maxInputTokens : undefined
+    const defWin = entry?.defaultWindow && entry.defaultWindow > 0 ? entry.defaultWindow : undefined
+    const contextWindow = chosen > 0 ? chosen : (maxInput ?? defWin ?? DEFAULT_CONTEXT_WINDOW)
 
     return {
       provider,
@@ -397,8 +408,9 @@ export class QwenWorkAdapter {
             // 可重试的瞬时失败：模型池抖、上游笼统报错。
             // 换号无用（同一池子），等一会儿重试同一个账号。
             if ((error.code === 'MODEL_POOL_BUSY' || error.code === 'SERVER') && attempt < POOL_RETRIES) {
+              if (options.signal?.aborted) throw this.#describe(error, account)
               const wait = (error.retryAfter ?? TRANSIENT_WAIT) * 1000
-              await sleep(Math.min(wait, POOL_MAX_WAIT_MS))
+              await sleep(Math.min(wait, POOL_MAX_WAIT_MS), options.signal)
               continue
             }
             // 只有「换个号可能就好」的失败才换号
@@ -437,24 +449,26 @@ export class QwenWorkAdapter {
     this.#refreshing = (async (): Promise<ModelEntry[]> => {
       try {
         const accounts = await this.#store.load()
-        const account = accounts[0]
-        if (account === undefined) return this.#models
+        if (accounts.length === 0) return this.#models
 
-        const url = this.#gateway + LIST_PATH
-        const headers = {
-          ...cosyHeadersForList(url, account),
-          Accept: 'application/json',
+        for (const account of accounts) {
+          const url = this.#gateway + LIST_PATH
+          const headers = {
+            ...cosyHeadersForList(url, account),
+            Accept: 'application/json',
+          }
+          const res = await fetch(url, { headers })
+          if (!res.ok) continue
+          const parsed: unknown = await res.json()
+          const models = parseModelListing(parsed)
+          if (models.length === 0) continue
+
+          const changed = !sameCatalog(this.#models, models)
+          this.#models = models
+          this.#modelsAt = Date.now()
+          if (changed) this.#notifyModelsChanged()
+          return this.#models
         }
-        const res = await fetch(url, { headers })
-        if (!res.ok) return this.#models
-        const parsed: unknown = await res.json()
-        const models = parseModelListing(parsed)
-        if (models.length === 0) return this.#models
-
-        const changed = !sameCatalog(this.#models, models)
-        this.#models = models
-        this.#modelsAt = Date.now()
-        if (changed) this.#notifyModelsChanged()
         return this.#models
       } catch {
         // 拉不到就继续用旧的
@@ -588,11 +602,16 @@ export class QwenWorkAdapter {
     }
   }
 
-  /** 给用户看的错误：带上账号标签，方便判断是哪个号出问题。 */
+  /** 给用户看的错误：带上账号标签，并保留 UpstreamError 的 code/status/retryAfter 供宿主重试策略匹配。 */
   #describe(error: unknown, account: StoredAccount | undefined): Error {
     if (error instanceof UpstreamError) {
       const who = account?.label ? `（账号 ${account.label}）` : ''
-      return new Error(`qwenwork${who}: ${error.message} [${error.code}]`)
+      return new UpstreamError({
+        status: error.status,
+        code: error.code,
+        message: `qwenwork${who}: ${error.message} [${error.code}]`,
+        ...(error.retryAfter !== undefined ? { retryAfter: error.retryAfter } : {}),
+      })
     }
     if (error instanceof Error) {
       if (error.name === 'AbortError') return error

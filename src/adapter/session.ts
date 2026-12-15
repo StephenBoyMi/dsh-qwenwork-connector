@@ -113,9 +113,27 @@ function taskName(prompt: string): string {
  * 判据是「会话 + 最后一条用户消息的位置与内容」——工具循环会一轮轮
  * 重复同一个提示，所以它们落到同一个任务上；用户提新问题就是新任务。
  */
+function isToolResultOnlyUserMessage(m: HarnessMessage | undefined): boolean {
+  if (!m || m.role !== 'user' || !Array.isArray(m.content) || m.content.length === 0) return false
+  return m.content.every(block => {
+    if (!block || typeof block !== 'object') return false
+    const type = (block as { type?: unknown }).type
+    if (type === 'tool-result') return true
+    if (type === 'text') return String((block as { text?: unknown }).text ?? '').trim() === ''
+    return false
+  })
+}
+
 export function taskOf(sessionId: string, chat: { messages?: HarnessMessage[] }, now = Date.now()): Task {
   const messages = chat.messages ?? []
-  const at = messages.findLastIndex(m => m?.role === 'user')
+  let at = -1
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i]
+    if (msg?.role === 'user' && !isToolResultOnlyUserMessage(msg)) {
+      at = i
+      break
+    }
+  }
   const prompt = at < 0 ? '' : textOf(messages[at]!.content)
 
   const key = createHash('sha256')

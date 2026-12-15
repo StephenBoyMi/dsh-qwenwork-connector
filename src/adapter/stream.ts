@@ -138,8 +138,6 @@ export function failure(status: number, text: string): Failure {
     const n = Number(queue?.retryAfterSeconds)
     const wait = Number.isFinite(n) && n > 0 ? Math.ceil(n) : BUSY_WAIT
     const model = queue?.modelKey ? ` for ${queue.modelKey}` : ''
-    const aheadCount = Number(queue?.queueCount)
-    const ahead = Number.isFinite(aheadCount) && aheadCount > 0 ? `, ${Math.floor(aheadCount)} ahead` : ''
     const what = queue?.isQueued === true ? 'queued the request' : 'is busy'
     return {
       status: 503,
@@ -513,7 +511,6 @@ export async function* toStreamChunks(
       return
     default: {
       // 一个字都没出的 stop 视为异常，避免静默的空回答
-      const said = [...textBuffer.values()].join('') + [...reasoningBuffer.values()].join('')
       if (said.trim() === '' && !sawToolCall) {
         yield {
           type: 'finish',

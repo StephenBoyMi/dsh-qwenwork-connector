@@ -16,10 +16,11 @@
  */
 
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { readFile, writeFile, mkdir, rename } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import { QWENWORK_CLIENT_ID, clientHeaders, newMachineId, type QwenWorkAccount } from './cosy.ts'
+import { writeJsonAtomic } from './fs-util.ts'
 
 /** 千问办公网关，公开云固定这一个。 */
 export const GATEWAY = 'https://gateway.qwenwork.cn'
@@ -436,10 +437,7 @@ export class AccountStore {
 
   /** 原子写：先写临时文件再 rename，避免中断留下半个 JSON。 */
   async #flush(): Promise<void> {
-    await mkdir(dirname(this.#path), { recursive: true })
-    const tmp = `${this.#path}.${process.pid}.tmp`
     const payload: StoredFile = { version: 1, accounts: this.#accounts }
-    await writeFile(tmp, JSON.stringify(payload, null, 2), 'utf8')
-    await rename(tmp, this.#path)
+    await writeJsonAtomic(this.#path, payload)
   }
 }

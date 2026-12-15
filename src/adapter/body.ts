@@ -21,7 +21,8 @@ import {
   type ResolvedImage,
 } from './images.ts'
 import type { ModelEntry } from './catalog.ts'
-import { markTaskAnswered, taskOf, type Task } from './session.ts'
+import { COSY_VERSION } from './cosy.ts'
+import type { Task } from './session.ts'
 
 export type { ModelEntry }
 
@@ -108,8 +109,6 @@ type Block =
   | { type: 'text'; text: string }
   | { type: 'image_url'; image_url: { url: string } }
 
-/** 取纯文本（字符串或块数组里的文本块）。 */
-/** 把 content 统一成块数组（字符串内容视作单个文本块），不做图片解析。 */
 function rawBlocksOf(content: unknown): HarnessBlock[] {
   if (typeof content === 'string') return [{ type: 'text', text: content }]
   if (!Array.isArray(content)) return []
@@ -187,7 +186,6 @@ export function qwenworkMessages(
   resolved?: ReadonlyMap<string, ResolvedImage>,
 ): Array<Record<string, unknown>> {
   const out: Array<Record<string, unknown>> = []
-  const names = new Map<string, string>()
   /** 当前正在被回答的 assistant 轮：还没被结果认领的 call id。 */
   let open: string[] = []
   let loose: Block[] = []
@@ -259,7 +257,6 @@ export function qwenworkMessages(
         for (const [k, b] of fromContent.entries()) {
           const id = String(b.id ?? '').trim() || `call_${i}_${k}`
           const name = String(b.name ?? '')
-          if (name) names.set(id, name)
           open.push(id)
           // arguments 在 DSH 里可能已经是对象，也可能是字符串
           const args =
@@ -272,9 +269,9 @@ export function qwenworkMessages(
         for (const [k, c] of fromField.entries()) {
           const id = String(c.id ?? '').trim() || `call_${i}_f${k}`
           const name = String(c.function?.name ?? '')
-          if (name) names.set(id, name)
           // 同上：两者相同时别重复登记
-          if (!open.includes(id)) open.push(id)
+          if (open.includes(id)) continue
+          open.push(id)
           const args =
             typeof c.function?.arguments === 'string'
               ? c.function.arguments
@@ -348,13 +345,17 @@ function reasoningOf(m: HarnessMessage): string {
       .join('')
     if (joined.trim()) return joined
   }
+  const blocks = rawBlocksOf(m.content)
+  if (blocks.length > 0) {
+    const joined = blocks
+      .filter((b): b is Extract<HarnessBlock, { type: 'reasoning' }> => b?.type === 'reasoning')
+      .map(b => (typeof b.text === 'string' ? b.text : ''))
+      .join('')
+    if (joined.trim()) return joined
+  }
   return ''
 }
 
-/**
- * 给最后一条用户消息的末块打 prompt cache 标记。
- * 不打的话每轮都重算，长对话会明显变慢变贵。
- */
 /**
  * 客户端不会给这几类块打 cache 标记。
  *
@@ -606,7 +607,7 @@ export function buildBody(
     parameters,
     business: {
       product: 'qoder_work',
-      version: '1.1.59',
+      version: COSY_VERSION,
       type: 'agent',
       id: task.id,
       name: task.name,

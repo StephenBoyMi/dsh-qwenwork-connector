@@ -27,8 +27,8 @@ export const ZH: Dict = {
   copyLink: '复制链接',
   copied: '已复制',
   loginWaiting: '正在等待浏览器授权（最多 15 分钟）…',
-  loginSuccess: '登录成功',
   loginFailed: '登录失败',
+  copyFailed: '复制失败，请手动选中链接复制',
   noAccount: '还没有登录账号。',
   noAccountHint: '点「登录」后会生成一个授权链接，在浏览器里打开并授权即可。',
   logout: '移除',
@@ -60,8 +60,6 @@ export const ZH: Dict = {
   shownCount: '显示 {shown} / {total} 个',
 
   cancel: '取消',
-  error: '出错了',
-  retry: '重试',
   loading: '加载中…',
 }
 
@@ -78,8 +76,8 @@ export const EN: Dict = {
   copyLink: 'Copy link',
   copied: 'Copied',
   loginWaiting: 'Waiting for browser authorization (up to 15 minutes)…',
-  loginSuccess: 'Signed in',
   loginFailed: 'Sign-in failed',
+  copyFailed: 'Copy failed, please select and copy the link manually',
   noAccount: 'No account signed in yet.',
   noAccountHint: 'Press "Sign in" to get an authorization link, then open it in your browser.',
   logout: 'Remove',
@@ -111,8 +109,6 @@ export const EN: Dict = {
   shownCount: 'Showing {shown} of {total}',
 
   cancel: 'Cancel',
-  error: 'Error',
-  retry: 'Retry',
   loading: 'Loading…',
 }
 

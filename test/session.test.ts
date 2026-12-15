@@ -89,3 +89,17 @@ test('任务初始 start，回答后变 processing', () => {
   const again = taskOf('s', { messages: [{ role: 'user', content: 'x' }] })
   assert.equal(again.answered, true)
 })
+
+test('taskOf：DSH 把 tool-result 塞在 user 消息里时，仍复用原提问的任务', () => {
+  const t1 = taskOf('sess-tool', {
+    messages: [{ role: 'user', content: '查一下天气' }],
+  })
+  const t2 = taskOf('sess-tool', {
+    messages: [
+      { role: 'user', content: '查一下天气' },
+      { role: 'assistant', content: [{ type: 'tool-call', id: 'c1', name: 'weather', arguments: '{}' }] },
+      { role: 'user', content: [{ type: 'tool-result', toolCallId: 'c1', content: '晴' }] },
+    ],
+  })
+  assert.equal(t2.id, t1.id, 'tool-result-only 的 user 轮不应产生新任务')
+})

@@ -275,63 +275,55 @@ function installRoutes(
         }
       }
 
+      const serializeModel = (m: ModelEntry) => ({
+        id: m.key,
+        name: m.displayName,
+        description: m.description,
+        rate: m.rate,
+        rateWas: m.rateWas,
+        free: m.free,
+        vision: m.isVision === true,
+        reasoning: m.isReasoning === true,
+        efforts: m.efforts ?? [],
+        maxInputTokens: m.maxInputTokens,
+        windows: m.windows ?? [],
+        defaultWindow: m.defaultWindow,
+        // 用户当前选定的档位；0 = 自动
+        window: prefs.windowFor(m.key),
+        hidden: prefs.isHidden(m.key),
+      })
+
+      const serializeAccount = (a: StoredAccount) => ({
+        uid: a.uid,
+        label: a.label ?? a.uid,
+        plan: a.plan,
+        balance: a.balance,
+        expires: a.expires,
+        quota: a.quota,
+        renewsAt: a.renewsAt,
+        period: a.period,
+        syncedAt: a.syncedAt,
+      })
+
       // GET /api/qwenwork/status — 已登录账号与模型清单
       registerRoute(`${API_PREFIX}/status`, ['GET'], async () => {
         await store.load()
         await prefs.load()
-        // 真实能力来自适配器当前的模型目录（登录后会拉到上游真值）
-        const models = adapter.models.map(m => ({
-          id: m.key,
-          name: m.displayName,
-          description: m.description,
-          rate: m.rate,
-          rateWas: m.rateWas,
-          free: m.free,
-          vision: m.isVision === true,
-          reasoning: m.isReasoning === true,
-          efforts: m.efforts ?? [],
-          maxInputTokens: m.maxInputTokens,
-          windows: m.windows ?? [],
-          defaultWindow: m.defaultWindow,
-          // 用户当前选定的档位；0 = 自动
-          window: prefs.windowFor(m.key),
-          hidden: prefs.isHidden(m.key),
-        }))
         return json(200, {
           ok: true,
           providerId: cfg.providerId,
           displayName: cfg.displayName,
-          models,
-          accounts: store.list().map(a => ({
-            uid: a.uid,
-            label: a.label ?? a.uid,
-            plan: a.plan,
-            balance: a.balance,
-            expires: a.expires,
-            quota: a.quota,
-            renewsAt: a.renewsAt,
-            period: a.period,
-            syncedAt: a.syncedAt,
-          })),
+          models: adapter.models.map(serializeModel),
+          accounts: store.list().map(serializeAccount),
         })
       })
 
       // POST /api/qwenwork/account/sync — 向上游重拉额度与套餐，顺带重拉模型目录
-      //
-      // 设置页「刷新」按钮打这里。额度与模型目录都靠上游，用户点一次
-      // 刷新，两样都该是新的：只刷额度会让「上游加了模型 / 改了价」
-      // 这件事永远透着，用户看到的模型列表就跟写死的一样。
-      //
-      // 部分账号失败也返回 200，把原因放进 errors，界面可以逐账号显示。
       registerRoute(`${API_PREFIX}/account/sync`, ['POST'], async () => {
         await store.load()
+        await prefs.load()
         const { accounts, errors } = await store.sync(cfg.gateway)
 
-        // 目录刷新失败不该算账号刷新失败：额度可能已经拿到了。
-        // 记下原因，跟账号错误一起回给界面。
-        //
-        // 「回源成功」按时间戳判断，不能看目录非空——兜底快照本身非空，
-        // 那样永远显示已回源，等于没判。
         const lastFetch = adapter.modelsFetchedAt
         let modelsRefreshed = false
         try {
@@ -349,34 +341,8 @@ function installRoutes(
         )
         return json(200, {
           ok: errors.length === 0,
-          accounts: accounts.map(a => ({
-            uid: a.uid,
-            label: a.label ?? a.uid,
-            plan: a.plan,
-            balance: a.balance,
-            expires: a.expires,
-            quota: a.quota,
-            renewsAt: a.renewsAt,
-            period: a.period,
-            syncedAt: a.syncedAt,
-          })),
-          // 顺带把新目录带回去，界面不用再打一次 /status
-          models: adapter.models.map(m => ({
-            id: m.key,
-            name: m.displayName,
-            description: m.description,
-            rate: m.rate,
-            rateWas: m.rateWas,
-            free: m.free,
-            vision: m.isVision === true,
-            reasoning: m.isReasoning === true,
-            efforts: m.efforts ?? [],
-            maxInputTokens: m.maxInputTokens,
-            windows: m.windows ?? [],
-            defaultWindow: m.defaultWindow,
-            window: prefs.windowFor(m.key),
-            hidden: prefs.isHidden(m.key),
-          })),
+          accounts: accounts.map(serializeAccount),
+          models: adapter.models.map(serializeModel),
           modelsRefreshed,
           errors,
         })
@@ -414,19 +380,6 @@ function installRoutes(
           await adapter.setModelVisibility(model, hidden)
           logger.info(`dsh-qwenwork-connector: ${model} ${hidden ? '已从选择器隐藏' : '已恢复显示'}`)
           return json(200, { ok: true, model, hidden })
-        } catch (error) {
-          return json(500, { ok: false, error: error instanceof Error ? error.message : String(error) })
-        }
-      })
-
-      // POST /api/qwenwork/models/refresh — 强制重拉上游模型目录
-      registerRoute(`${API_PREFIX}/models/refresh`, ['POST'], async () => {
-        try {
-          await adapter.refreshModels(true)
-          return json(200, {
-            ok: true,
-            models: adapter.models.map(m => ({ id: m.key, name: m.displayName, rate: m.rate, vision: m.isVision === true, reasoning: m.isReasoning === true })),
-          })
         } catch (error) {
           return json(500, { ok: false, error: error instanceof Error ? error.message : String(error) })
         }

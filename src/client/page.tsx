@@ -127,7 +127,6 @@ const css = {
     borderRadius: 10,
     background: 'var(--dsw-alias-bg-layer-2, transparent)',
   },
-  models: { display: 'flex', flexWrap: 'wrap' as const, gap: 8 },
   modelRow: {
     display: 'flex',
     alignItems: 'flex-start',
@@ -282,10 +281,13 @@ export function QwenWorkSettings(): React.ReactElement {
   const [syncedAt, setSyncedAt] = useState('')
   /** 上次刷新是否连模型列表一起回源了（用于文案区分）。 */
   const [modelsSynced, setModelsSynced] = useState(true)
-  /** 登录开始时的账号数：用来判断有没有新账号进来。 */
-  const baseline = useRef(0)
+  /** 登录开始时的账号指纹：用来判断新登录或重登现有账号是否完成。 */
+  const baseline = useRef('')
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null)
   const loginDeadline = useRef(0)
+
+  const accountFingerprint = (list: StatusPayload['accounts'] | undefined): string =>
+    JSON.stringify((list ?? []).map(a => [a.uid, a.expires ?? 0, a.syncedAt ?? 0]).sort())
 
   const load = useCallback(async () => {
     try {
@@ -310,18 +312,19 @@ export function QwenWorkSettings(): React.ReactElement {
       pollTimer.current = null
     }
     setWaiting(false)
+    setBusy(false)
   }, [])
 
   useEffect(() => stopPolling, [stopPolling])
 
-  /** 开始登录：拿授权地址，然后轮询账号是否出现。 */
+  /** 开始登录：拿授权地址，然后轮询账号是否出现或更新。 */
   const startLogin = useCallback(async () => {
     setBusy(true)
     setError('')
     setCopied(false)
     try {
       const current = await load()
-      baseline.current = current?.accounts.length ?? 0
+      baseline.current = accountFingerprint(current?.accounts)
 
       const data = await request<LoginPayload>('/api/qwenwork/login', 'POST')
       if (!data.ok || !data.url) throw new Error(data.error ?? text('loginFailed'))
@@ -337,10 +340,9 @@ export function QwenWorkSettings(): React.ReactElement {
           return
         }
         const next = await load()
-        if (next && next.accounts.length > baseline.current) {
+        if (next && accountFingerprint(next.accounts) !== baseline.current) {
           stopPolling()
           setLoginUrl('')
-          setBusy(false)
         }
       }, POLL_INTERVAL_MS)
     } catch (e) {
@@ -356,7 +358,7 @@ export function QwenWorkSettings(): React.ReactElement {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      setError('复制失败，请手动选中链接复制')
+      setError(text('copyFailed'))
     }
   }, [loginUrl])
 
@@ -621,7 +623,7 @@ export function QwenWorkSettings(): React.ReactElement {
                 ) : (m.windows ?? []).length === 1 ? (
                   <div style={css.controlColumn}>
                     <span style={css.hint}>{text('contextWindow')}</span>
-                    <span style={css.fixedValue}>{formatTokens((m.windows ?? [])[0])}</span>
+                    <span style={css.fixedValue}>{formatTokens((m.windows ?? [])[0] ?? 0)}</span>
                     <span style={css.hint}>{text('contextFixed')}</span>
                   </div>
                 ) : (

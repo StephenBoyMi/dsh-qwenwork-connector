@@ -270,6 +270,7 @@ test('错误信息带上账号标签，便于定位是哪个号', async () => {
       (e: unknown) => {
         const msg = (e as Error).message
         assert.ok(msg.includes('我的号'), `错误应带账号标签，得到：${msg}`)
+        assert.equal((e as { code?: string }).code, 'QUOTA_EXCEEDED', '应保留 UpstreamError.code 供宿主匹配重试策略')
         return true
       },
     )
@@ -301,6 +302,14 @@ test('回归：用户选的上下文档位要反映到 resolveModel 的 contextW
   await adapter.setWindowPreference('flash', 0)
   const back = adapter.resolveModel('qwenwork', 'flash')
   assert.equal(back.context.contextWindow, autoWindow, '选自动要回落到默认值')
+
+  // 隐藏模型只在选择器里过滤，全隐藏时兜底返回全量并持久落盘
+  await adapter.setModelVisibility('flash', true)
+  const visible1 = await adapter.listModels('qwenwork')
+  assert.equal(visible1.some(m => m.id === 'flash'), false, '被隐藏的模型不应出现在 listModels 中')
+  const reloadedPrefs = new PrefsStore(dir)
+  await reloadedPrefs.load()
+  assert.equal(reloadedPrefs.isHidden('flash'), true, 'hidden 偏好应持久化到磁盘')
 })
 
 test('刷新目录：回源拿上游真值，变化时通知宿主', async () => {

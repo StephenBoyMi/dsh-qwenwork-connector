@@ -1,12 +1,8 @@
 /**
- * 插件的前端半边：注册设置侧边栏入口。
+ * 插件的前端半边：注册设置侧边栏入口与导航图标。
  *
  * DSH 的设置面板通过 `slots.inject('settings.section', ...)` 收各个插件的
  * 分节。注册后侧边栏会多一行，点开就是 `QwenWorkSettings`。
- *
- * 注意：`settings.section` 只投影 `id` / `order` / `label`，**不提供 icon 字段**，
- * 所以图标会落到宿主的兜底齿轮。magpie 用 DOM 补丁换图标，这里先不折腾——
- * 等宿主这个 slot 长出 icon 字段再补，比维护一段 MutationObserver 更划算。
  *
  * @module src/client/index.ts
  */
