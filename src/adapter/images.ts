@@ -32,11 +32,25 @@ export interface ImageAttachmentRef {
   name?: string
 }
 
+/**
+ * DSH 0.3 的图片请求目标。
+ *
+ * 旧版只有一个硬上限 `maxBytes`；0.3 起改名为 `maxImageBytes`，并新增软目标
+ * `imageTargetBytes`（编码时优先压到它以下，硬上限仍不得超过 `maxImageBytes`）。
+ * 两个字段缺一个，宿主的 readRequestImageFile 都会判为无效目标。
+ */
+export interface ImageRequestTarget {
+  width: number
+  height: number
+  maxImageBytes: number
+  imageTargetBytes: number
+}
+
 /** 宿主附件服务的最小面。 */
 export interface AttachmentStore {
   readImageRequest(
     ref: ImageAttachmentRef,
-    target: { width: number; height: number; maxBytes: number },
+    target: ImageRequestTarget,
     signal?: AbortSignal,
   ): Promise<{ data: Uint8Array; mediaType: string; bytes: number; width: number; height: number }>
 }
@@ -55,7 +69,7 @@ export interface ResolvedImage {
 
 /** 请求上行图片的像素上限：2048×2048（与 magpie 一致）。 */
 const REQUEST_MAX_PIXELS = 2048 * 2048
-/** 请求上行图片的字节上限：1MB（与 magpie 一致）。 */
+/** 请求上行图片的字节限制：1 MiB（硬上限与首选目标相同，沿用 magpie 的策略）。 */
 const REQUEST_MAX_BYTES = 1024 * 1024
 
 /**
@@ -64,20 +78,17 @@ const REQUEST_MAX_BYTES = 1024 * 1024
  * 图本身没超上限就原样（`width`/`height` 传原值，宿主自己判断）；
  * 超了按**像素总数**等比缩放，保持长宽比。
  */
-export function requestImageTarget(ref: ImageAttachmentRef): {
-  width: number
-  height: number
-  maxBytes: number
-} {
+export function requestImageTarget(ref: ImageAttachmentRef): ImageRequestTarget {
+  const limits = { maxImageBytes: REQUEST_MAX_BYTES, imageTargetBytes: REQUEST_MAX_BYTES }
   const pixels = ref.width * ref.height
   if (!(pixels > REQUEST_MAX_PIXELS) || !(ref.width > 0 && ref.height > 0)) {
-    return { width: ref.width, height: ref.height, maxBytes: REQUEST_MAX_BYTES }
+    return { width: ref.width, height: ref.height, ...limits }
   }
   const scale = Math.sqrt(REQUEST_MAX_PIXELS / pixels)
   return {
     width: Math.max(1, Math.floor(ref.width * scale)),
     height: Math.max(1, Math.floor(ref.height * scale)),
-    maxBytes: REQUEST_MAX_BYTES,
+    ...limits,
   }
 }
 

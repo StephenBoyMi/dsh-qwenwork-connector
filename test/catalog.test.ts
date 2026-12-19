@@ -15,7 +15,13 @@ import {
   FALLBACK_MODELS,
   type ModelEntry,
 } from '../src/adapter/catalog.ts'
-import { collectImageRefs, resolveImages, imageFailureNote, type AttachmentStore } from '../src/adapter/images.ts'
+import {
+  collectImageRefs,
+  resolveImages,
+  imageFailureNote,
+  requestImageTarget,
+  type AttachmentStore,
+} from '../src/adapter/images.ts'
 
 /** 2026-11-03 实测的 flash 条目（截取关键字段）。 */
 const REAL_FLASH = {
@@ -151,6 +157,31 @@ test('collectImageRefs 也认已是 data URL 的块', () => {
   ])
   assert.equal(refs.length, 0)
   assert.deepEqual(inlineUrls, ['data:image/png;base64,AAA'])
+})
+
+test('requestImageTarget 使用 DSH 0.3 的 ImageRequestTarget 字段', () => {
+  const target = requestImageTarget({
+    attachmentId: 'a1', mediaType: 'image/png', bytes: 11817, width: 720, height: 260,
+  })
+  assert.deepEqual(target, {
+    width: 720,
+    height: 260,
+    maxImageBytes: 1024 * 1024,
+    imageTargetBytes: 1024 * 1024,
+  })
+  assert.equal('maxBytes' in target, false, '旧字段名会被 DSH 0.3 的附件服务判为无效目标')
+})
+
+test('requestImageTarget 超像素预算时仍等比缩放并带齐字节字段', () => {
+  const target = requestImageTarget({
+    attachmentId: 'big', mediaType: 'image/png', bytes: 1, width: 4096, height: 4096,
+  })
+  assert.deepEqual(target, {
+    width: 2048,
+    height: 2048,
+    maxImageBytes: 1024 * 1024,
+    imageTargetBytes: 1024 * 1024,
+  })
 })
 
 test('resolveImages 用附件服务把引用读成 data URL', async () => {
